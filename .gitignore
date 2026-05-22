@@ -1,0 +1,24 @@
+# Secrets / tokens / local config
+.env
+.cache*
+.spotify_cache
+.spotify_app.json
+.settings.json
+.claude/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Audio output (downloaded playlists + built sets) — never publish music
+downloads/
+sets/
+*.wav
+/Lockthisshitup/
+/That mini minimal mix/
+
+# Frontend
+web/node_modules/
+# NOTE: web/dist (the built UI) is intentionally committed so the app runs
+# without Node.js. Rebuild it with `cd web && npm run build` after UI changes.

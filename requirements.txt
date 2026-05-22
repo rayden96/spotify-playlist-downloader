@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------------------
+# Everything needed to run the app. `run.bat` installs this into a local
+# virtual environment automatically, so a fresh machine only needs Python
+# (and Node.js if rebuilding the web UI from source).
+# ---------------------------------------------------------------------------
+
+# Spotify metadata + YouTube audio fetching
+spotipy
+yt-dlp
+youtube-search
+python-dotenv
+
+# Bundled ffmpeg binary, so users don't have to install ffmpeg by hand.
+# (If a system ffmpeg is on PATH it's used instead.)
+imageio-ffmpeg
+
+# Web backend
+fastapi
+uvicorn[standard]
+
+# Audio analysis (BPM + musical key)
+librosa
+numpy
