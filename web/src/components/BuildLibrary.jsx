@@ -153,7 +153,7 @@ export default function BuildLibrary({ setsDir }) {
       <section className="panel" style={preview ? { paddingBottom: 96 } : undefined}>
         <div className="results-head">
           <h2>Build a set <span className="muted small">({tracks.length} tracks in library)</span></h2>
-          <button className="icon-btn" onClick={load} title="Refresh library" aria-label="Refresh library">↻</button>
+          <button className="icon-btn refresh" onClick={load} title="Refresh library" aria-label="Refresh library">↻</button>
         </div>
 
         {tracks.length === 0 ? (

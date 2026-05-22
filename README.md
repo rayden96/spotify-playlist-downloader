@@ -173,3 +173,5 @@ The audio-analysis libraries (librosa / numba / scipy) make a packaged
 executable very large (300 MB+) and fragile to build. The `run.bat` + local
 virtual-environment approach is smaller, more reliable, and trivial to update —
 while still being a one-double-click experience.
+
+Done by Rayden :))

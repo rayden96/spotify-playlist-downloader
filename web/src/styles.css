@@ -41,6 +41,13 @@ body {
 ::selection { background: rgba(30, 215, 96, 0.3); }
 
 .app { min-height: 100vh; }
+.footer {
+  text-align: center;
+  color: var(--faint);
+  font-size: 12px;
+  padding: 8px 0 28px;
+  letter-spacing: 0.3px;
+}
 .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 
 /* Top bar */
@@ -382,6 +389,7 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent);
 .icon-btn:hover { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .icon-btn:active { transform: scale(0.92); }
 .icon-btn.is-playing { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.icon-btn.refresh { width: 40px; height: 40px; font-size: 21px; }
 
 /* Mini player */
 .player {

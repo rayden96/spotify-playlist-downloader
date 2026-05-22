@@ -260,6 +260,8 @@ export default function App() {
           </section>
         )}
       </main>
+
+      <footer className="footer">made by Ray</footer>
     </div>
   )
 }
