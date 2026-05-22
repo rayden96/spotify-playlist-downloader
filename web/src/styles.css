@@ -150,7 +150,11 @@ code {
 .btn-primary:hover { filter: brightness(1.06); background: linear-gradient(180deg, var(--accent), var(--accent-press)); }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn-ghost:hover { background: var(--surface-3); color: var(--text); }
+.btn-danger { background: rgba(239, 77, 82, 0.16); border-color: rgba(239, 77, 82, 0.5); color: #ff9da0; }
+.btn-danger:hover { background: rgba(239, 77, 82, 0.28); }
 .btn.full { width: 100%; margin-top: 10px; }
+.btn.sm { padding: 5px 11px; font-size: 13px; }
+.lib-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 2px; }
 
 /* Inputs */
 .search, .select, .form input {
@@ -296,6 +300,24 @@ code {
 .tbl .num, .tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .col-check { width: 38px; text-align: center; }
 .col-play { width: 40px; text-align: center; }
+.bpm-warn { color: var(--warn); margin-left: 5px; cursor: pointer; font-size: 12px; }
+.bpm-cell { display: inline-flex; align-items: center; gap: 2px; }
+.bpm-value {
+  background: none; border: none; padding: 0;
+  color: var(--text); font: inherit; cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px dashed transparent;
+}
+.bpm-value:hover { border-bottom-color: var(--muted); }
+.bpm-edit { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; }
+.bpm-edit input {
+  width: 64px; padding: 5px 7px; border-radius: 7px;
+  border: 1px solid var(--accent); background: var(--surface-2); color: var(--text);
+  font: inherit; text-align: right;
+}
+.icon-btn.xs { width: 26px; height: 26px; font-size: 11px; padding: 0; }
+.icon-btn.ghost { background: transparent; border-color: var(--border); color: var(--muted); }
+.icon-btn.ghost:hover { background: var(--surface-3); color: var(--text); }
 .row-failed td { background: rgba(239, 77, 82, 0.06); }
 
 input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }

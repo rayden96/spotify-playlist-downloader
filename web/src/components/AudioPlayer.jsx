@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { camelotColor } from '../camelot'
+import { bpmWarning } from '../bpm'
 
 function fmt(s) {
   if (!s || Number.isNaN(s)) return '0:00'
@@ -64,7 +65,14 @@ export default function AudioPlayer({ track, onClose }) {
               {track.camelot}
             </span>
           )}
-          {track.bpm != null && <span className="muted small">{track.bpm} BPM</span>}
+          {track.bpm != null && (
+            <span className="muted small">
+              {track.bpm} BPM
+              {bpmWarning(track.bpm) && (
+                <span className="bpm-warn" title={bpmWarning(track.bpm)}>⚠</span>
+              )}
+            </span>
+          )}
         </div>
         <div className="player-seek">
           <span className="muted small mono">{fmt(cur)}</span>

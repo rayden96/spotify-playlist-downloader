@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { camelotRank, camelotColor } from '../camelot'
+import { bpmWarning } from '../bpm'
 
 const SORTERS = {
   label: (a, b) => (a.label || '').localeCompare(b.label || ''),
@@ -74,7 +75,12 @@ export default function ResultsTable({ name, stats, tracks, downloadsDir, onRese
                   {t.label}
                   {t.reason && <div className="track-reason">{t.reason}</div>}
                 </td>
-                <td className="num">{t.bpm ?? '–'}</td>
+                <td className="num">
+                  {t.bpm ?? '–'}
+                  {bpmWarning(t.bpm) && (
+                    <span className="bpm-warn" title={bpmWarning(t.bpm)}>⚠</span>
+                  )}
+                </td>
                 <td className="muted">{t.key ?? '–'}</td>
                 <td>
                   {t.camelot

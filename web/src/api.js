@@ -56,4 +56,24 @@ export const libraryBuild = (body) =>
     body: JSON.stringify(body),
   }).then(asJson)
 
+export const setTrackBpm = (body) =>
+  fetch('/api/library/bpm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(asJson)
+
+export const pickFolder = () =>
+  fetch('/api/pick-folder', { method: 'POST' }).then(asJson)
+
+export const cancelJob = (jobId) =>
+  fetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' }).then(asJson)
+
+export const libraryDelete = (body) =>
+  fetch('/api/library/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(asJson)
+
 export const LOGIN_URL = '/login'

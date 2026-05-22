@@ -4,6 +4,8 @@ import asyncio
 import json
 import os
 import shutil
+import subprocess
+import sys
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -64,6 +66,15 @@ class BuildRequest(BaseModel):
     files: list[str]  # paths relative to the downloads directory
     dest: str | None = None  # base directory to create the set folder in
     mode: str = "copy"  # "copy" (keep library intact) | "move"
+
+
+class BpmRequest(BaseModel):
+    rel_path: str
+    bpm: int
+
+
+class DeleteRequest(BaseModel):
+    files: list[str]  # paths relative to the downloads directory
 
 
 # --------------------------------------------------------------------------- #
@@ -205,11 +216,22 @@ def start_download(req: DownloadRequest):
     output_dir = os.path.join(DOWNLOADS_ROOT, engine.sanitize_filename(name))
     job = jobs.create("spotify", name, output_dir)
 
-    def runner(emit, _client=client, _pid=req.playlist_id, _out=output_dir):
-        return engine.download_spotify_playlist(_client, _pid, _out, on_event=emit)
+    def runner(emit, should_cancel, _client=client, _pid=req.playlist_id, _out=output_dir):
+        return engine.download_spotify_playlist(
+            _client, _pid, _out, on_event=emit, should_cancel=should_cancel
+        )
 
     jobs.start(job, runner)
     return {"job_id": job.id, "name": name}
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: str):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job.")
+    job.cancel.set()
+    return {"ok": True}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -356,6 +378,91 @@ def library_build(req: BuildRequest):
             errors.append({"file": rel, "reason": str(exc)})
 
     return {"folder": folder, "dest": dest_dir, "added": added, "errors": errors}
+
+
+@app.post("/api/library/bpm")
+def set_bpm(req: BpmRequest):
+    """Manually correct a track's BPM (e.g. a half/double-time misdetection).
+    Updates the analysis sidecar in the track's playlist folder."""
+    if req.bpm < 20 or req.bpm > 400:
+        raise HTTPException(400, "BPM must be between 20 and 400.")
+    root = os.path.abspath(DOWNLOADS_ROOT)
+    src = os.path.abspath(os.path.join(root, req.rel_path.replace("/", os.sep)))
+    try:
+        inside = os.path.commonpath([src, root]) == root
+    except ValueError:
+        inside = False
+    if not inside:
+        raise HTTPException(400, "Invalid path.")
+
+    filename = os.path.basename(src)
+    parts = os.path.relpath(src, root).split(os.sep)
+    playlist_dir = os.path.join(root, parts[0]) if len(parts) > 1 else root
+    sidecar = os.path.join(playlist_dir, "_analysis.json")
+
+    data = {}
+    if os.path.isfile(sidecar):
+        try:
+            with open(sidecar, encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                data = loaded
+        except (OSError, ValueError):
+            data = {}
+    entry = data.get(filename) or {}
+    entry["bpm"] = int(req.bpm)
+    entry.setdefault("label", os.path.splitext(filename)[0])
+    data[filename] = entry
+    try:
+        os.makedirs(playlist_dir, exist_ok=True)
+        with open(sidecar, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+    except OSError as exc:
+        raise HTTPException(400, f"Could not save BPM: {exc}")
+    return {"ok": True, "bpm": int(req.bpm)}
+
+
+@app.post("/api/library/delete")
+def library_delete(req: DeleteRequest):
+    """Permanently delete selected WAVs from the downloads library."""
+    if not req.files:
+        raise HTTPException(400, "No tracks selected.")
+    root = os.path.abspath(DOWNLOADS_ROOT)
+    deleted, errors = [], []
+    for rel in req.files:
+        src = os.path.abspath(os.path.join(root, rel.replace("/", os.sep)))
+        try:
+            inside = os.path.commonpath([src, root]) == root
+        except ValueError:
+            inside = False
+        if not inside or not os.path.isfile(src):
+            errors.append({"file": rel, "reason": "file not found"})
+            continue
+        try:
+            os.remove(src)
+            deleted.append(rel)
+        except OSError as exc:
+            errors.append({"file": rel, "reason": str(exc)})
+    return {"deleted": deleted, "errors": errors}
+
+
+@app.post("/api/pick-folder")
+def pick_folder():
+    """Open a native folder-chooser on the user's desktop and return the path.
+    Works because the app runs locally. Returns an empty path if cancelled."""
+    script = (
+        "import tkinter as tk\n"
+        "from tkinter import filedialog\n"
+        "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
+        "p = filedialog.askdirectory(title='Choose where to save sets')\n"
+        "print(p or '')\n"
+    )
+    try:
+        out = subprocess.run([sys.executable, "-c", script],
+                             capture_output=True, text=True, timeout=180)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(500, f"Could not open the folder picker: {exc}")
+    return {"path": out.stdout.strip()}
 
 
 # --------------------------------------------------------------------------- #

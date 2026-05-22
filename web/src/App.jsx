@@ -4,6 +4,7 @@ import {
   getMe,
   getPlaylists,
   startDownload,
+  cancelJob,
   logout,
   LOGIN_URL,
 } from './api'
@@ -28,6 +29,7 @@ export default function App() {
   const [stats, setStats] = useState(null)
   const [finalTracks, setFinalTracks] = useState([])
   const [analysis, setAnalysis] = useState({ active: false, done: 0, total: 0, label: '' })
+  const [cancelling, setCancelling] = useState(false)
   const [tab, setTab] = useState('download') // download | build
 
   // Load config, then profile + playlists when authenticated. Reused after
@@ -151,6 +153,7 @@ export default function App() {
     setStats(null)
     setFinalTracks([])
     setAnalysis({ active: false, done: 0, total: 0, label: '' })
+    setCancelling(false)
     try {
       const { job_id, name } = await startDownload({ playlist_id: p.id, name: p.name })
       setJob({ id: job_id, name: name || p.name })
@@ -160,6 +163,16 @@ export default function App() {
     }
   }, [])
 
+  const cancelDownload = useCallback(async () => {
+    if (!job?.id) return
+    setCancelling(true)
+    try {
+      await cancelJob(job.id)
+    } catch (e) {
+      setError(e.message)
+    }
+  }, [job?.id])
+
   const reset = () => {
     setJob(null)
     setView('home')
@@ -167,6 +180,7 @@ export default function App() {
     setStats(null)
     setFinalTracks([])
     setAnalysis({ active: false, done: 0, total: 0, label: '' })
+    setCancelling(false)
     setError(null)
   }
 
@@ -223,6 +237,8 @@ export default function App() {
             tracks={tracks}
             total={total}
             analysis={analysis}
+            onCancel={cancelDownload}
+            cancelling={cancelling}
           />
         )}
 

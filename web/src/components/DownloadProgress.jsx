@@ -12,7 +12,7 @@ function pct(fraction) {
   return Math.round(Math.max(0, Math.min(1, fraction)) * 100)
 }
 
-export default function DownloadProgress({ name, tracks, total, analysis }) {
+export default function DownloadProgress({ name, tracks, total, analysis, onCancel, cancelling }) {
   const list = Object.values(tracks).sort((a, b) => a.index - b.index)
   const finished = list.filter((t) =>
     ['ok', 'failed', 'skipped'].includes(t.status)
@@ -23,7 +23,14 @@ export default function DownloadProgress({ name, tracks, total, analysis }) {
 
   return (
     <section className="panel">
-      <h2>Downloading “{name}”</h2>
+      <div className="results-head">
+        <h2>Downloading “{name}”</h2>
+        {onCancel && (
+          <button className="btn btn-danger" onClick={onCancel} disabled={cancelling}>
+            {cancelling ? 'Stopping…' : 'Stop'}
+          </button>
+        )}
+      </div>
       <div className="overall">
         <div className="bar">
           <div className="bar-fill" style={{ width: `${overall}%` }} />

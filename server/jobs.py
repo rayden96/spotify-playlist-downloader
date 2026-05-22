@@ -28,6 +28,7 @@ class Job:
         self.results: list | None = None
         self.stats: dict | None = None
         self.error: str | None = None
+        self.cancel = threading.Event()
 
     def emit(self, event: dict) -> None:
         self.events.append(event)
@@ -40,6 +41,7 @@ class Job:
             "status": self.status,
             "stats": self.stats,
             "error": self.error,
+            "cancelled": self.cancel.is_set(),
             "tracks": public_tracks(self.results) if self.results is not None else None,
         }
 
@@ -58,8 +60,8 @@ def create(source: str, name: str, output_dir: str) -> Job:
 
 
 def start(job: Job, runner) -> None:
-    """Run ``runner(job.emit)`` in a daemon thread. ``runner`` should call the
-    appropriate engine.download_* function with on_event set to its argument."""
+    """Run ``runner(emit, should_cancel)`` in a daemon thread. ``runner`` calls
+    the engine download function with those wired up."""
     threading.Thread(target=_run, args=(job, runner), daemon=True).start()
 
 
@@ -67,8 +69,9 @@ def _run(job: Job, runner) -> None:
     job.status = "running"
     job.emit({"type": "job_status", "status": "running"})
     try:
-        results = runner(job.emit)
-        # Second stage: BPM + key analysis of the downloaded WAVs.
+        results = runner(job.emit, job.cancel.is_set)
+        # Second stage: BPM + key analysis of the downloaded WAVs (still done for
+        # whatever was fetched before a cancel, so those tracks are usable).
         downloaded = sum(1 for r in results if r.get("status") == "ok")
         job.emit({"type": "analysis_start", "total": downloaded})
         analysis.analyze_tracks(results, on_event=job.emit)
@@ -77,6 +80,7 @@ def _run(job: Job, runner) -> None:
         job.results = results
         job.stats = engine.summarize(results)
         job.emit({"type": "job_done", "stats": job.stats,
+                  "cancelled": job.cancel.is_set(),
                   "tracks": public_tracks(results)})
         job.status = "done"
     except Exception as exc:  # noqa: BLE001 - surface any failure to the UI

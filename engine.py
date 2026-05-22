@@ -21,6 +21,12 @@ import shutil
 import yt_dlp
 from youtube_search import YoutubeSearch
 
+try:
+    from yt_dlp.utils import DownloadCancelled
+except ImportError:  # pragma: no cover - very old yt-dlp
+    class DownloadCancelled(Exception):
+        pass
+
 import appconfig
 
 SPOTIFY_SCOPE = "playlist-read-private playlist-read-collaborative"
@@ -172,8 +178,10 @@ def _emit(on_event, event: dict) -> None:
         pass
 
 
-def _make_hooks(index: int, on_event):
+def _make_hooks(index: int, on_event, should_cancel=None):
     def hook(d):
+        if should_cancel and should_cancel():
+            raise DownloadCancelled()
         status = d.get("status")
         if status == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate")
@@ -210,14 +218,37 @@ def _final_path(info: dict, fallback: str) -> str:
     return fallback
 
 
-def _download_one(url, output_dir, out_base, index, on_event, opts_builder) -> dict:
+def _is_cookie_error(exc) -> bool:
+    msg = str(exc).lower()
+    return "cookie" in msg or "could not copy" in msg
+
+
+def _download_one(url, output_dir, out_base, index, on_event, opts_builder,
+                  should_cancel=None) -> dict:
     """Download a single URL to ``out_base``.wav. Returns a result dict."""
-    opts = opts_builder(output_dir, progress_hooks=_make_hooks(index, on_event))
+    opts = opts_builder(output_dir, progress_hooks=_make_hooks(index, on_event, should_cancel))
     opts["outtmpl"] = os.path.join(output_dir, out_base + ".%(ext)s")
     fallback = os.path.join(output_dir, out_base + ".wav")
+
+    def attempt(o):
+        with yt_dlp.YoutubeDL(o) as ydl:
+            return ydl.extract_info(url, download=True)
+
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+        try:
+            info = attempt(opts)
+        except DownloadCancelled:
+            return {"index": index, "status": "skipped", "reason": "cancelled",
+                    "filepath": None}
+        except Exception as exc:
+            # If the browser cookie database couldn't be read (e.g. Chrome is
+            # open and locks it), retry without cookies so non-restricted tracks
+            # still download. Age-restricted ones then fail with a clear reason.
+            if "cookiesfrombrowser" in opts and _is_cookie_error(exc):
+                no_cookies = {k: v for k, v in opts.items() if k != "cookiesfrombrowser"}
+                info = attempt(no_cookies)
+            else:
+                raise
         path = _final_path(info, fallback)
         if not os.path.exists(path) and os.path.exists(fallback):
             path = fallback
@@ -233,12 +264,15 @@ def _download_one(url, output_dir, out_base, index, on_event, opts_builder) -> d
 # --------------------------------------------------------------------------- #
 # Playlist download routines
 # --------------------------------------------------------------------------- #
-def download_spotify_playlist(spotify, playlist_id, output_dir, on_event=None) -> list:
+def download_spotify_playlist(spotify, playlist_id, output_dir, on_event=None,
+                              should_cancel=None) -> list:
     os.makedirs(output_dir, exist_ok=True)
     raw_tracks = get_spotify_tracks(spotify, playlist_id)
     total = len(raw_tracks)
     results = []
     for i, t in enumerate(raw_tracks):
+        if should_cancel and should_cancel():
+            break
         label = f"{t['artist']} - {t['name']}"
         _emit(on_event, {"type": "track_start", "index": i, "total": total,
                          "label": label, "source": "spotify", "note": ""})
@@ -248,10 +282,12 @@ def download_spotify_playlist(spotify, playlist_id, output_dir, on_event=None) -
                    "reason": "no YouTube match found", "filepath": None}
         else:
             res = _download_one(url, output_dir, sanitize_filename(label), i,
-                                on_event, build_youtube_opts)
+                                on_event, build_youtube_opts, should_cancel)
         res.update({"label": label, "source": "spotify"})
         results.append(res)
         _emit(on_event, {"type": "track_done", **res})
+        if should_cancel and should_cancel():
+            break
     return results
 
 

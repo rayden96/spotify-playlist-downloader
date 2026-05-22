@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getLibrary, libraryBuild } from '../api'
+import { getLibrary, libraryBuild, pickFolder, libraryDelete } from '../api'
 import { camelotRank, camelotColor } from '../camelot'
 import AudioPlayer from './AudioPlayer.jsx'
+import EditableBpm from './EditableBpm.jsx'
 
 const SORTERS = {
   label: (a, b) => (a.label || '').localeCompare(b.label || ''),
@@ -31,6 +32,7 @@ export default function BuildLibrary({ setsDir }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const [preview, setPreview] = useState(null)
+  const [picking, setPicking] = useState(false)
 
   // Prefill the destination once config provides a default.
   useEffect(() => { if (setsDir && !dest) setDest(setsDir) }, [setsDir])
@@ -86,6 +88,41 @@ export default function BuildLibrary({ setsDir }) {
     setSelected((prev) => (all.every((p) => prev.has(p)) ? new Set() : new Set(all)))
   }
 
+  const updateBpm = (relPath, bpm) =>
+    setTracks((prev) => prev.map((t) => (t.rel_path === relPath ? { ...t, bpm } : t)))
+
+  const browse = async () => {
+    setPicking(true)
+    setMsg(null)
+    try {
+      const { path } = await pickFolder()
+      if (path) setDest(path)
+    } catch (e) {
+      setMsg(`Error: ${e.message}`)
+    } finally {
+      setPicking(false)
+    }
+  }
+
+  const deleteSelected = async () => {
+    if (selected.size === 0) return
+    if (!window.confirm(`Permanently delete ${selected.size} track(s) from your library? This cannot be undone.`)) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const res = await libraryDelete({ files: [...selected] })
+      setMsg(`Deleted ${res.deleted.length} track(s).`)
+      // stop previewing a track we may have just deleted
+      setPreview((p) => (p && selected.has(p.rel_path) ? null : p))
+      setSelected(new Set())
+      await load()
+    } catch (e) {
+      setMsg(`Error: ${e.message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const build = async () => {
     if (!folder.trim() || selected.size === 0) return
     setBusy(true)
@@ -116,7 +153,7 @@ export default function BuildLibrary({ setsDir }) {
       <section className="panel" style={preview ? { paddingBottom: 96 } : undefined}>
         <div className="results-head">
           <h2>Build a set <span className="muted small">({tracks.length} tracks in library)</span></h2>
-          <button className="btn" onClick={load}>Refresh</button>
+          <button className="icon-btn" onClick={load} title="Refresh library" aria-label="Refresh library">↻</button>
         </div>
 
         {tracks.length === 0 ? (
@@ -143,7 +180,14 @@ export default function BuildLibrary({ setsDir }) {
                      value={bpmMax} onChange={(e) => setBpmMax(e.target.value)} />
             </div>
 
-            <p className="muted small">{filtered.length} shown · {selected.size} selected</p>
+            <div className="lib-actions">
+              <span className="muted small">{filtered.length} shown · {selected.size} selected</span>
+              {selected.size > 0 && (
+                <button className="btn btn-danger sm" disabled={busy} onClick={deleteSelected}>
+                  Delete selected
+                </button>
+              )}
+            </div>
 
             <div className="tbl-scroll">
               <table className="tbl">
@@ -176,7 +220,7 @@ export default function BuildLibrary({ setsDir }) {
                       </td>
                       <td>{t.label}</td>
                       <td className="muted">{t.playlist}</td>
-                      <td className="num">{t.bpm ?? '–'}</td>
+                      <td className="num"><EditableBpm track={t} onChange={updateBpm} /></td>
                       <td className="muted">{t.key ?? '–'}</td>
                       <td>
                         {t.camelot
@@ -190,11 +234,14 @@ export default function BuildLibrary({ setsDir }) {
             </div>
 
             <div className="build-bar">
-              <label className="dest-row">
+              <div className="dest-row">
                 <span className="muted small">Save sets to</span>
                 <input className="search grow" value={dest} onChange={(e) => setDest(e.target.value)}
                        placeholder="A folder on your computer, e.g. C:\Users\you\Music\Sets" />
-              </label>
+                <button className="btn" onClick={browse} disabled={picking}>
+                  {picking ? 'Opening…' : 'Browse…'}
+                </button>
+              </div>
               <div className="row">
                 <input className="search grow" placeholder="Set folder name (e.g. Friday warmup 124-128 8A)"
                        value={folder} onChange={(e) => setFolder(e.target.value)} />
