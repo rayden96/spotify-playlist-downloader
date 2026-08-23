@@ -3,7 +3,10 @@ import {
   getConfig,
   getMe,
   getPlaylists,
+  saveSettings,
   startDownload,
+  startAppleDownload,
+  downloadSelection,
   cancelJob,
   logout,
   LOGIN_URL,
@@ -14,6 +17,10 @@ import ResultsTable from './components/ResultsTable.jsx'
 import SpotifySetup from './components/SpotifySetup.jsx'
 import BuildLibrary from './components/BuildLibrary.jsx'
 import CookieSettings from './components/CookieSettings.jsx'
+import DownloadOptions from './components/DownloadOptions.jsx'
+import SearchDownload from './components/SearchDownload.jsx'
+import AppleMusicPanel from './components/AppleMusicPanel.jsx'
+import UpdatePanel from './components/UpdatePanel.jsx'
 
 export default function App() {
   const [config, setConfig] = useState(null)
@@ -23,14 +30,14 @@ export default function App() {
   const [error, setError] = useState(null)
 
   const [view, setView] = useState('home') // home | downloading | done
-  const [job, setJob] = useState(null) // { id, name }
+  const [job, setJob] = useState(null) // { id, name, tab }
   const [tracks, setTracks] = useState({}) // index -> track state
   const [total, setTotal] = useState(0)
   const [stats, setStats] = useState(null)
   const [finalTracks, setFinalTracks] = useState([])
   const [analysis, setAnalysis] = useState({ active: false, done: 0, total: 0, label: '' })
   const [cancelling, setCancelling] = useState(false)
-  const [tab, setTab] = useState('download') // download | build
+  const [tab, setTab] = useState('download') // download | search | build
 
   // Load config, then profile + playlists when authenticated. Reused after
   // the user enters/changes their Spotify app credentials.
@@ -58,7 +65,8 @@ export default function App() {
       .finally(() => setLoading(false))
   }, [refreshConfig])
 
-  // Stream progress for the active job.
+  // Stream progress for the active job. Tracks arrive out of order because
+  // downloads run in parallel, so everything is keyed by index.
   useEffect(() => {
     if (!job?.id) return
     const es = new EventSource(`/api/jobs/${job.id}/events`)
@@ -78,6 +86,13 @@ export default function App() {
               fraction: 0,
             },
           }))
+          break
+        case 'track_note':
+          setTracks((prev) => {
+            const t = prev[ev.index]
+            if (!t) return prev
+            return { ...prev, [ev.index]: { ...t, note: ev.note } }
+          })
           break
         case 'progress':
           setTracks((prev) => {
@@ -107,6 +122,10 @@ export default function App() {
             }
           })
           break
+        case 'retry_start':
+          // The sequential mop-up re-runs each track (track_start/track_done),
+          // so the affected rows animate again on their own; nothing to set.
+          break
         case 'analysis_start':
           setAnalysis({ active: ev.total > 0, done: 0, total: ev.total, label: '' })
           break
@@ -122,6 +141,7 @@ export default function App() {
           })
           break
         case 'analysis_unavailable':
+        case 'analysis_skipped':
           setAnalysis((a) => ({ ...a, active: false }))
           break
         case 'job_done':
@@ -146,7 +166,12 @@ export default function App() {
     return () => es.close()
   }, [job?.id])
 
-  const downloadPlaylist = useCallback(async (p) => {
+  const beginJob = useCallback((id, name, fromTab) => {
+    setJob({ id, name, tab: fromTab })
+    setView('downloading')
+  }, [])
+
+  const resetJobState = () => {
     setError(null)
     setTracks({})
     setTotal(0)
@@ -154,14 +179,37 @@ export default function App() {
     setFinalTracks([])
     setAnalysis({ active: false, done: 0, total: 0, label: '' })
     setCancelling(false)
+  }
+
+  const downloadPlaylist = useCallback(async (p) => {
+    resetJobState()
     try {
       const { job_id, name } = await startDownload({ playlist_id: p.id, name: p.name })
-      setJob({ id: job_id, name: name || p.name })
-      setView('downloading')
+      beginJob(job_id, name || p.name, 'download')
     } catch (e) {
       setError(e.message)
     }
-  }, [])
+  }, [beginJob])
+
+  const downloadApple = useCallback(async ({ url, name }) => {
+    resetJobState()
+    try {
+      const { job_id, name: jobName } = await startAppleDownload({ url, name })
+      beginJob(job_id, jobName || name, 'download')
+    } catch (e) {
+      setError(e.message)
+    }
+  }, [beginJob])
+
+  const downloadPicks = useCallback(async (items, folder) => {
+    resetJobState()
+    try {
+      const { job_id, name } = await downloadSelection({ items, folder })
+      beginJob(job_id, name || folder, 'search')
+    } catch (e) {
+      setError(e.message)
+    }
+  }, [beginJob])
 
   const cancelDownload = useCallback(async () => {
     if (!job?.id) return
@@ -176,12 +224,7 @@ export default function App() {
   const reset = () => {
     setJob(null)
     setView('home')
-    setTracks({})
-    setStats(null)
-    setFinalTracks([])
-    setAnalysis({ active: false, done: 0, total: 0, label: '' })
-    setCancelling(false)
-    setError(null)
+    resetJobState()
   }
 
   const doLogout = async () => {
@@ -191,17 +234,59 @@ export default function App() {
     setConfig((c) => ({ ...c, authenticated: false }))
   }
 
+  // The progress / results panels belong to whichever tab started the job.
+  const jobTab = job?.tab || 'download'
+  const showJob = view !== 'home' && tab === jobTab
+
+  const jobView = (
+    <>
+      {view === 'downloading' && (
+        <DownloadProgress
+          name={job?.name}
+          tracks={tracks}
+          total={total}
+          analysis={analysis}
+          onCancel={cancelDownload}
+          cancelling={cancelling}
+        />
+      )}
+      {view === 'done' && stats && (
+        <ResultsTable
+          name={job?.name}
+          stats={stats}
+          tracks={finalTracks}
+          downloadsDir={config?.downloads_dir}
+          onReset={reset}
+        />
+      )}
+      {view === 'done' && !stats && (
+        <section className="panel">
+          <h2>Something went wrong</h2>
+          <p className="muted">{error || 'The download job failed.'}</p>
+          <button className="btn" onClick={reset}>← Back</button>
+        </section>
+      )}
+    </>
+  )
+
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">Spotify Playlist Downloader</div>
+        <div className="brand">Playlist Downloader</div>
         <nav className="tabs">
-          <button className={tab === 'download' ? 'tab active' : 'tab'} onClick={() => setTab('download')}>
-            Download
-          </button>
-          <button className={tab === 'build' ? 'tab active' : 'tab'} onClick={() => setTab('build')}>
-            Build
-          </button>
+          {[
+            ['download', 'Playlists'],
+            ['search', 'Search'],
+            ['build', 'Build'],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              className={tab === id ? 'tab active' : 'tab'}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
         </nav>
         <div className="topbar-right">
           {me && (
@@ -221,60 +306,68 @@ export default function App() {
 
         {tab === 'build' && !loading && <BuildLibrary setsDir={config?.sets_dir} />}
 
-        {tab === 'download' && !loading && view === 'home' && (
-          <HomeView
-            config={config}
-            authenticated={config?.authenticated}
-            playlists={playlists}
-            onDownloadPlaylist={downloadPlaylist}
-            onCredsSaved={refreshConfig}
-          />
+        {tab === 'search' && !loading && (
+          <>
+            {showJob ? jobView : <SearchDownload onDownload={downloadPicks} />}
+            {!showJob && <DownloadOptions config={config} onChanged={refreshConfig} />}
+            {!showJob && <CookieSettings config={config} onChanged={refreshConfig} />}
+          </>
         )}
 
-        {tab === 'download' && view === 'downloading' && (
-          <DownloadProgress
-            name={job?.name}
-            tracks={tracks}
-            total={total}
-            analysis={analysis}
-            onCancel={cancelDownload}
-            cancelling={cancelling}
-          />
-        )}
-
-        {tab === 'download' && view === 'done' && stats && (
-          <ResultsTable
-            name={job?.name}
-            stats={stats}
-            tracks={finalTracks}
-            downloadsDir={config?.downloads_dir}
-            onReset={reset}
-          />
-        )}
-
-        {tab === 'download' && view === 'done' && !stats && (
-          <section className="panel">
-            <h2>Something went wrong</h2>
-            <p className="muted">{error || 'The download job failed.'}</p>
-            <button className="btn" onClick={reset}>← Back</button>
-          </section>
+        {tab === 'download' && !loading && (
+          showJob ? jobView : (
+            <HomeView
+              config={config}
+              authenticated={config?.authenticated}
+              playlists={playlists}
+              onDownloadPlaylist={downloadPlaylist}
+              onDownloadApple={downloadApple}
+              onCredsSaved={refreshConfig}
+            />
+          )
         )}
       </main>
 
-      <footer className="footer">made by Ray</footer>
+      <footer className="footer">
+        made by Ray{config?.app_version ? ` · v${config.app_version}` : ''}
+      </footer>
     </div>
   )
 }
 
-function HomeView({ config, authenticated, playlists, onDownloadPlaylist, onCredsSaved }) {
+function HomeView({ config, authenticated, playlists, onDownloadPlaylist, onDownloadApple, onCredsSaved }) {
   const [editApp, setEditApp] = useState(false)
+  const [service, setService] = useState(config?.music_service || 'spotify')
   const needSetup = !config?.has_credentials || editApp
+
+  // Remember the chosen source so the app reopens on it next time.
+  const pickService = (next) => {
+    setService(next)
+    saveSettings({ music_service: next }).catch(() => {})
+  }
 
   return (
     <>
       <section className="panel">
-        <h2>Spotify</h2>
-        {needSetup ? (
+        <div className="panel-head">
+          <h2>Playlists</h2>
+          <div className="seg">
+            {[['spotify', 'Spotify'], ['applemusic', 'Apple Music']].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={service === id ? 'seg-btn active' : 'seg-btn'}
+                onClick={() => pickService(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {service === 'applemusic' ? (
+          <AppleMusicPanel onDownload={onDownloadApple} />
+        ) : needSetup ? (
           <SpotifySetup
             redirectUri={config?.redirect_uri}
             onSaved={async () => {
@@ -298,7 +391,9 @@ function HomeView({ config, authenticated, playlists, onDownloadPlaylist, onCred
         )}
       </section>
 
-      <CookieSettings value={config?.cookies_browser} onChanged={onCredsSaved} />
+      <DownloadOptions config={config} onChanged={onCredsSaved} />
+      <CookieSettings config={config} onChanged={onCredsSaved} />
+      <UpdatePanel version={config?.app_version} />
     </>
   )
 }

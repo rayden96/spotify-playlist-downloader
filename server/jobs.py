@@ -18,11 +18,14 @@ import engine
 
 
 class Job:
-    def __init__(self, source: str, name: str, output_dir: str):
+    def __init__(self, source: str, name: str, output_dir: str,
+                 analyze: bool = True, concurrency: int | None = None):
         self.id = uuid.uuid4().hex[:12]
         self.source = source
         self.name = name
         self.output_dir = output_dir
+        self.analyze = analyze
+        self.concurrency = concurrency
         self.status = "pending"  # pending | running | done | error
         self.events: list = []
         self.results: list | None = None
@@ -39,6 +42,7 @@ class Job:
             "source": self.source,
             "name": self.name,
             "status": self.status,
+            "analyze": self.analyze,
             "stats": self.stats,
             "error": self.error,
             "cancelled": self.cancel.is_set(),
@@ -53,8 +57,9 @@ def get(job_id: str) -> Job | None:
     return _JOBS.get(job_id)
 
 
-def create(source: str, name: str, output_dir: str) -> Job:
-    job = Job(source, name, output_dir)
+def create(source: str, name: str, output_dir: str, analyze: bool = True,
+           concurrency: int | None = None) -> Job:
+    job = Job(source, name, output_dir, analyze, concurrency)
     _JOBS[job.id] = job
     return job
 
@@ -72,9 +77,14 @@ def _run(job: Job, runner) -> None:
         results = runner(job.emit, job.cancel.is_set)
         # Second stage: BPM + key analysis of the downloaded WAVs (still done for
         # whatever was fetched before a cancel, so those tracks are usable).
-        downloaded = sum(1 for r in results if r.get("status") == "ok")
-        job.emit({"type": "analysis_start", "total": downloaded})
-        analysis.analyze_tracks(results, on_event=job.emit)
+        # Skipped entirely when the job asked for downloads only.
+        if job.analyze:
+            downloaded = sum(1 for r in results if r.get("status") == "ok")
+            job.emit({"type": "analysis_start", "total": downloaded})
+            analysis.analyze_tracks(results, on_event=job.emit,
+                                    workers=job.concurrency or 1)
+        else:
+            job.emit({"type": "analysis_skipped"})
         _write_sidecar(job.output_dir, results)
 
         job.results = results
@@ -90,17 +100,34 @@ def _run(job: Job, runner) -> None:
 
 
 def _write_sidecar(output_dir: str, results: list) -> None:
-    """Persist analysis next to the audio so it survives a restart."""
+    """Persist analysis next to the audio so it survives a restart.
+
+    Merged into any existing sidecar: a job that skipped BPM/key analysis must
+    not wipe values an earlier job already worked out for the same folder.
+    """
     data = {}
+    existing = os.path.join(output_dir, "_analysis.json")
+    if os.path.isfile(existing):
+        try:
+            with open(existing, encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                data = loaded
+        except (OSError, ValueError):
+            data = {}
+
     for r in results:
         fp = r.get("filepath")
-        if r.get("status") == "ok" and fp:
-            data[os.path.basename(fp)] = {
-                "label": r.get("label"),
-                "bpm": r.get("bpm"),
-                "key": r.get("key"),
-                "camelot": r.get("camelot"),
-            }
+        if r.get("status") != "ok" or not fp:
+            continue
+        name = os.path.basename(fp)
+        entry = data.get(name) or {}
+        entry["label"] = r.get("label") or entry.get("label")
+        for field in ("bpm", "key", "camelot"):
+            value = r.get(field)
+            if value is not None or field not in entry:
+                entry[field] = value
+        data[name] = entry
     try:
         os.makedirs(output_dir, exist_ok=True)
         with open(os.path.join(output_dir, "_analysis.json"), "w", encoding="utf-8") as fh:

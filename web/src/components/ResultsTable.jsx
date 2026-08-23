@@ -49,9 +49,9 @@ export default function ResultsTable({ name, stats, tracks, downloadsDir, onRese
 
       {needsLogin && (
         <div className="banner banner-info">
-          Some tracks failed because YouTube wanted a login (e.g. age-restricted).
-          Set a browser under <b>YouTube login</b> on the Download tab, then
-          download the playlist again.
+          Some tracks failed because YouTube wanted a login (e.g. age-restricted,
+          or a 403 block). Open <b>YouTube login</b> below the playlists, add a
+          cookies.txt export or update yt-dlp, then run these again.
         </div>
       )}
 

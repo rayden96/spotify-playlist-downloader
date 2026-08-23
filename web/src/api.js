@@ -66,6 +66,42 @@ export const setTrackBpm = (body) =>
 export const pickFolder = () =>
   fetch('/api/pick-folder', { method: 'POST' }).then(asJson)
 
+export const pickFile = () =>
+  fetch('/api/pick-file', { method: 'POST' }).then(asJson)
+
+export const searchTracks = ({ q, source, limit = 20 }) =>
+  fetch(
+    `/api/search?q=${encodeURIComponent(q)}&source=${source}&limit=${limit}`
+  ).then(asJson)
+
+export const downloadSelection = (body) =>
+  fetch('/api/download/selection', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(asJson)
+
+export const getApplePlaylist = (url) =>
+  fetch(`/api/apple/playlist?url=${encodeURIComponent(url)}`).then(asJson)
+
+export const startAppleDownload = (body) =>
+  fetch('/api/apple/download', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(asJson)
+
+export const checkUpdate = () => fetch('/api/update/check').then(asJson)
+
+export const applyUpdate = () =>
+  fetch('/api/update/apply', { method: 'POST' }).then(asJson)
+
+export const testYoutube = () =>
+  fetch('/api/youtube/test', { method: 'POST' }).then(asJson)
+
+export const updateYtdlp = () =>
+  fetch('/api/youtube/update-ytdlp', { method: 'POST' }).then(asJson)
+
 export const cancelJob = (jobId) =>
   fetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' }).then(asJson)
 

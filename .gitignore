@@ -5,6 +5,12 @@
 .spotify_app.json
 .settings.json
 .claude/
+# A cookies export IS your logged-in YouTube session — never commit one.
+cookies*.txt
+*cookies.txt
+
+# Backups written by the in-app updater
+.update-backup/
 
 # Python
 .venv/

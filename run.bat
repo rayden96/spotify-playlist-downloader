@@ -43,11 +43,14 @@ popd
 echo.
 echo ===========================================================
 echo   Playlist to WAV is starting at http://127.0.0.1:8000
-echo   Your browser will open automatically in a few seconds.
+echo   Your browser opens as soon as the app is ready.
 echo   Keep this window open while using the app; close it to stop.
 echo ===========================================================
 echo.
-start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 3; Start-Process 'http://127.0.0.1:8000'"
+REM Wait until the server actually answers before opening the browser: on a run
+REM that reinstalls dependencies it isn't up for minutes, and opening early
+REM leaves the user staring at an error page or a cached copy of the old UI.
+start "" powershell -NoProfile -WindowStyle Hidden -Command "$u='http://127.0.0.1:8000'; for ($i=0; $i -lt 600; $i++) { try { Invoke-WebRequest -UseBasicParsing -Uri $u -TimeoutSec 3 | Out-Null; Start-Process $u; break } catch { Start-Sleep -Milliseconds 500 } }"
 "%PY%" -m uvicorn server.main:app --host 127.0.0.1 --port 8000
 
 endlocal

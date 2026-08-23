@@ -6,6 +6,9 @@ the Krumhansl-Schmuckler profiles correlated against the average chroma vector,
 then maps to the Camelot wheel that DJ software uses for harmonic mixing.
 """
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 
 # Krumhansl-Schmuckler key profiles (index 0 == tonic).
@@ -78,9 +81,13 @@ def _emit(on_event, event):
         pass
 
 
-def analyze_tracks(results, on_event=None):
+def analyze_tracks(results, on_event=None, workers=1):
     """Analyze every successfully-downloaded track in place, attaching
-    'bpm'/'key'/'camelot' to each result dict. Failures degrade to None."""
+    'bpm'/'key'/'camelot' to each result dict. Failures degrade to None.
+
+    librosa spends most of its time inside NumPy/FFT code that releases the GIL,
+    so a small thread pool does speed this up on multi-core machines.
+    """
     targets = [r for r in results if r.get("status") == "ok" and r.get("filepath")]
     total = len(targets)
     if total == 0:
@@ -94,16 +101,31 @@ def analyze_tracks(results, on_event=None):
             r.update({"bpm": None, "key": None, "camelot": None})
         return results
 
-    for j, r in enumerate(targets):
-        _emit(on_event, {"type": "analysis_progress", "index": r["index"],
-                         "done": j, "total": total, "label": r.get("label")})
+    lock = threading.Lock()
+    state = {"done": 0}
+
+    def run(r):
+        with lock:
+            _emit(on_event, {"type": "analysis_progress", "index": r["index"],
+                             "done": state["done"], "total": total,
+                             "label": r.get("label")})
         try:
             info = analyze_file(r["filepath"])
             r.update(info)
-            _emit(on_event, {"type": "analysis_done", "index": r["index"], **info})
+            event = {"type": "analysis_done", "index": r["index"], **info}
         except Exception as exc:  # noqa: BLE001
             r.update({"bpm": None, "key": None, "camelot": None})
-            _emit(on_event, {"type": "analysis_done", "index": r["index"],
-                             "bpm": None, "key": None, "camelot": None,
-                             "error": str(exc)})
+            event = {"type": "analysis_done", "index": r["index"], "bpm": None,
+                     "key": None, "camelot": None, "error": str(exc)}
+        with lock:
+            state["done"] += 1
+            _emit(on_event, event)
+
+    workers = max(1, min(int(workers or 1), 4, total))
+    if workers == 1:
+        for r in targets:
+            run(r)
+    else:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="an") as pool:
+            list(pool.map(run, targets))
     return results

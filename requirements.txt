@@ -4,9 +4,12 @@
 # (and Node.js if rebuilding the web UI from source).
 # ---------------------------------------------------------------------------
 
-# Spotify metadata + YouTube audio fetching
+# Spotify metadata + YouTube/SoundCloud audio fetching.
+# yt-dlp goes stale fast: YouTube changes break older releases and the symptom
+# is "HTTP Error 403: Forbidden". Keep the floor recent, and use the app's
+# "Update yt-dlp" button (YouTube login panel) when 403s show up.
 spotipy
-yt-dlp
+yt-dlp>=2026.7.4
 youtube-search
 python-dotenv
 
